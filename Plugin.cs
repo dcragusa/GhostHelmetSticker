@@ -6,7 +6,7 @@ using Carbon.Localization.Core;
 
 namespace GhostHelmetSticker;
 
-[BepInPlugin("com.dcragusa.ghosthelmetsticker", "Ghost Helmet Sticker", "1.0.0")]
+[BepInPlugin("com.dcragusa.ghosthelmetsticker", "Ghost Helmet Sticker", "1.1.0")]
 public class Plugin : BaseUnityPlugin
 {
     internal static new ManualLogSource Logger;
@@ -40,7 +40,55 @@ public class DatabaseLookupPatch
     {
         if (__result && id == 9692 && entry != null)
         {
-            entry = entry.Replace("3", "2");
+            entry = entry.Replace("3", "2").Replace("4", "2");
+        }
+    }
+}
+
+[HarmonyPatch(typeof(StickerProgressService), "AwardRetroactiveStickers")]
+public class PatchRetroactiveGhostHelmetSticker
+{
+    public static void Postfix()
+    {
+        var profile = PlayerProfileService.Instance?.Profile;
+        if (profile?.StickerCollectionHistory == null)
+            return;
+
+        StickerAsset regularSticker = null;
+        foreach (var sticker in profile.StickerCollectionHistory.Keys)
+        {
+            if (sticker != null && sticker.name == "GhostShip_Helmet_StickerAsset")
+            {
+                regularSticker = sticker;
+                break;
+            }
+        }
+
+        if (regularSticker == null || regularSticker.ShinySticker == null)
+            return;
+
+        if (!profile.StickerCollectionHistory.TryGetValue(regularSticker, out var regularData) ||
+            !profile.StickerCollectionHistory.TryGetValue(regularSticker.ShinySticker, out var shinyData))
+            return;
+
+        double required = regularSticker.AmountRequiredForSticker;
+        if (required <= 0)
+            return;
+
+        int expectedRegular = (int)(regularData.GetCount(regularSticker) / required);
+        int alreadyEarned = regularData.CollectedStickerCount
+            + (shinyData.CollectedStickerCount * regularSticker.UpgradeAmountRequired);
+
+        int missing = expectedRegular - alreadyEarned;
+        if (missing > 0)
+        {
+            Plugin.Logger?.LogInfo(string.Format(
+                "Retroactively awarding {0} Ghost Helmet sticker(s) (helmets={1}, regular={2}, shiny={3}).",
+                missing,
+                regularData.GetCount(regularSticker),
+                regularData.CollectedStickerCount,
+                shinyData.CollectedStickerCount));
+            regularData.AwardSticker(regularSticker, missing);
         }
     }
 }
